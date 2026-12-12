@@ -1,0 +1,20 @@
+# Cada namespace es un segmento de red / capa de la arquitectura (equivale a una subred).
+apiVersion: v1
+kind: Namespace
+metadata: { name: dmz, labels: { capa: publica } }
+---
+apiVersion: v1
+kind: Namespace
+metadata: { name: app, labels: { capa: privada-app } }
+---
+apiVersion: v1
+kind: Namespace
+metadata: { name: datos, labels: { capa: privada-datos } }
+---
+apiVersion: v1
+kind: Namespace
+metadata: { name: analitica, labels: { capa: privada-analitica } }
+---
+apiVersion: v1
+kind: Namespace
+metadata: { name: carga, labels: { capa: pruebas } }

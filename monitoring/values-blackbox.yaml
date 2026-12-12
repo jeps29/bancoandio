@@ -1,0 +1,13 @@
+# prometheus-community/prometheus-blackbox-exporter: sondea los servicios "desde fuera" (como un usuario).
+fullnameOverride: blackbox
+config:
+  modules:
+    http_2xx:
+      prober: http
+      timeout: 3s
+      http:
+        preferred_ip_protocol: ip4
+        valid_status_codes: [200]
+resources:
+  requests: { cpu: 25m, memory: 32Mi }
+  limits:   { cpu: 200m, memory: 64Mi }

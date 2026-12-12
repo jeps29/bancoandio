@@ -1,0 +1,31 @@
+# Clúster local "bancoandino" que emula la topología cloud:
+#   - control-plane           -> plano de control gestionado (EKS/AKS/GKE)
+#   - worker   zona=publica   -> subred pública: aquí corre el Ingress (balanceador de entrada)
+#   - worker2  zona=privada   -> subred privada de aplicación (este es el nodo que se apaga en la prueba)
+#   - worker3  zona=privada, rol=datos -> subred privada de datos (PostgreSQL, MinIO, Spark Master)
+# No hay carpetas montadas: todo viaja dentro de imágenes y del data lake (MinIO). Funciona igual en Windows.
+# Calico reemplaza al CNI por defecto porque sí aplica NetworkPolicies (segmentación real).
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: bancoandino
+networking:
+  disableDefaultCNI: true
+  podSubnet: "192.168.0.0/16"
+nodes:
+  - role: control-plane
+  - role: worker
+    labels:
+      zona: publica
+      ingress-ready: "true"
+    extraPortMappings:
+      - { containerPort: 80,    hostPort: 8088,  listenAddress: "127.0.0.1" }   # Ingress: banca, /grafana, /prometheus
+      - { containerPort: 30080, hostPort: 8080,  listenAddress: "127.0.0.1" }   # Spark Master UI
+      - { containerPort: 30440, hostPort: 4040,  listenAddress: "127.0.0.1" }   # Spark UI de la aplicación (DAG)
+      - { containerPort: 31808, hostPort: 18080, listenAddress: "127.0.0.1" }   # Spark History Server
+  - role: worker
+    labels:
+      zona: privada
+  - role: worker
+    labels:
+      zona: privada
+      rol: datos

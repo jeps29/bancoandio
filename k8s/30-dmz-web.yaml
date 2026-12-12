@@ -1,0 +1,74 @@
+# Capa pública (DMZ): front web de la banca. Se entra SOLO por el Ingress (http://localhost:8088).
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: web, namespace: dmz, labels: { app: web } }
+spec:
+  replicas: 2
+  strategy: { type: RollingUpdate, rollingUpdate: { maxUnavailable: 0, maxSurge: 1 } }
+  selector: { matchLabels: { app: web } }
+  template:
+    metadata: { labels: { app: web } }
+    spec:
+      # El front no se fija a un nodo: si cae un nodo, se reprograma en otro.
+      topologySpreadConstraints:
+        - { maxSkew: 1, topologyKey: kubernetes.io/hostname, whenUnsatisfiable: ScheduleAnyway, labelSelector: { matchLabels: { app: web } } }
+      tolerations:
+        - { key: node.kubernetes.io/unreachable, operator: Exists, effect: NoExecute, tolerationSeconds: 20 }
+        - { key: node.kubernetes.io/not-ready,   operator: Exists, effect: NoExecute, tolerationSeconds: 20 }
+      securityContext: { runAsNonRoot: true }
+      containers:
+        - name: web
+          image: banco/web:2.0
+          imagePullPolicy: IfNotPresent
+          ports: [{ name: http, containerPort: 8080 }]
+          resources:
+            requests: { cpu: 50m,  memory: 32Mi, ephemeral-storage: 32Mi }
+            limits:   { cpu: 300m, memory: 96Mi, ephemeral-storage: 128Mi }
+          readinessProbe:
+            httpGet: { path: /salud, port: http }
+            periodSeconds: 3
+          livenessProbe:
+            httpGet: { path: /salud, port: http }
+            periodSeconds: 10
+---
+apiVersion: v1
+kind: Service
+metadata: { name: web, namespace: dmz, labels: { app: web } }
+spec:
+  selector: { app: web }
+  ports: [{ name: http, port: 80, targetPort: http }]
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata: { name: web, namespace: dmz }
+spec:
+  scaleTargetRef: { apiVersion: apps/v1, kind: Deployment, name: web }
+  minReplicas: 2
+  maxReplicas: 4
+  metrics:
+    - type: Resource
+      resource: { name: cpu, target: { type: Utilization, averageUtilization: 60 } }
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: { name: web, namespace: dmz }
+spec:
+  minAvailable: 1
+  selector: { matchLabels: { app: web } }
+---
+# Punto de entrada único (equivale al balanceador público / ALB).
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: banca
+  namespace: dmz
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-connect-timeout: "2"
+    nginx.ingress.kubernetes.io/proxy-next-upstream: "error timeout http_502 http_503"
+    nginx.ingress.kubernetes.io/proxy-next-upstream-tries: "3"
+spec:
+  ingressClassName: nginx
+  rules:
+    - http:
+        paths:
+          - { path: /, pathType: Prefix, backend: { service: { name: web, port: { number: 80 } } } }

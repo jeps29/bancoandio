@@ -1,0 +1,56 @@
+# Valores para el chart Helm prometheus-community/kube-prometheus-stack.
+# Prometheus = base de datos de SERIES TEMPORALES; Grafana = dashboards; Alertmanager = alertas.
+# Ambos se publican por el Ingress en la misma URL que la banca:
+#   http://localhost:8088/grafana     http://localhost:8088/prometheus
+fullnameOverride: monitoreo
+
+grafana:
+  adminPassword: cambiar-esta-clave              # solo demo
+  defaultDashboardsTimezone: browser
+  grafana.ini:
+    server:
+      root_url: http://localhost:8088/grafana/   # el Ingress quita /grafana antes de reenviar
+      serve_from_sub_path: false
+    auth.anonymous:                              # la demo abre el dashboard sin iniciar sesión
+      enabled: true
+      org_role: Viewer
+    dashboards:
+      default_home_dashboard_path: /tmp/dashboards/banco-andino.json
+  sidecar:
+    dashboards:
+      enabled: true
+      label: grafana_dashboard
+      searchNamespace: ALL
+    datasources:
+      url: http://monitoreo-prometheus.monitoring:9090/prometheus
+  resources:
+    requests: { cpu: 100m, memory: 192Mi }
+    limits:   { cpu: 500m, memory: 384Mi }
+
+prometheus:
+  prometheusSpec:
+    routePrefix: /prometheus
+    externalUrl: http://localhost:8088/prometheus
+    scrapeInterval: 10s                          # resolución fina para ver la prueba de fallo en vivo
+    evaluationInterval: 10s
+    retention: 3d
+    # Descubrir ServiceMonitors, PodMonitors, Probes y reglas de cualquier namespace
+    serviceMonitorSelectorNilUsesHelmValues: false
+    podMonitorSelectorNilUsesHelmValues: false
+    probeSelectorNilUsesHelmValues: false
+    ruleSelectorNilUsesHelmValues: false
+    resources:
+      requests: { cpu: 200m, memory: 512Mi }
+      limits:   { cpu: "1",  memory: 1Gi }
+
+alertmanager:
+  alertmanagerSpec:
+    resources:
+      requests: { cpu: 25m, memory: 64Mi }
+      limits:   { cpu: 100m, memory: 128Mi }
+
+# En kind estos componentes del plano de control no exponen métricas: se desactivan para evitar falsas alarmas.
+kubeEtcd: { enabled: false }
+kubeControllerManager: { enabled: false }
+kubeScheduler: { enabled: false }
+kubeProxy: { enabled: false }

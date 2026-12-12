@@ -1,0 +1,44 @@
+# Job de carga: genera el lote de 1 000 000 de transacciones (+ liquidaciones de la pasarela)
+# y lo sube al data lake en MinIO (s3://datalake/entrada). También crea la carpeta de event logs de Spark.
+apiVersion: batch/v1
+kind: Job
+metadata: { name: cargar-dataset, namespace: analitica }
+spec:
+  backoffLimit: 3
+  ttlSecondsAfterFinished: 3600
+  template:
+    metadata: { labels: { app: cargar-dataset } }
+    spec:
+      restartPolicy: OnFailure
+      initContainers:
+        - name: generar
+          image: banco/spark:2.0
+          imagePullPolicy: IfNotPresent
+          command: ["python3", "/opt/jobs/generar_dataset.py", "--filas", "1000000", "--salida", "/lote"]
+          resources:
+            requests: { cpu: 500m, memory: 256Mi, ephemeral-storage: 512Mi }
+            limits:   { cpu: "1",  memory: 512Mi, ephemeral-storage: 1Gi }
+          volumeMounts: [{ name: lote, mountPath: /lote }]
+      containers:
+        - name: subir
+          # AWS CLI oficial (también habla con MinIO, que es compatible con S3). Se fija la 2.22.0 porque
+          # versiones posteriores envían sumas CRC64 por defecto que algunos servidores S3 compatibles rechazan.
+          image: amazon/aws-cli:2.22.0
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              set -e
+              S3="aws --endpoint-url http://minio.datos.svc.cluster.local:9000"
+              $S3 s3 mb s3://datalake 2>/dev/null || echo "el bucket datalake ya existe"
+              $S3 s3 cp /lote/core_transacciones.csv s3://datalake/entrada/core_transacciones.csv
+              $S3 s3 cp /lote/pasarela_liquidaciones.csv s3://datalake/entrada/pasarela_liquidaciones.csv
+              echo "carpeta de event logs" > /tmp/keep && $S3 s3 cp /tmp/keep s3://datalake/spark-events/.keep
+              $S3 s3 ls --recursive --human-readable s3://datalake
+          envFrom: [{ secretRef: { name: credenciales-s3 } }]
+          env: [{ name: AWS_DEFAULT_REGION, value: us-east-1 }]
+          resources:
+            requests: { cpu: 100m, memory: 128Mi, ephemeral-storage: 64Mi }
+            limits:   { cpu: 500m, memory: 384Mi, ephemeral-storage: 256Mi }
+          volumeMounts: [{ name: lote, mountPath: /lote }]
+      volumes:
+        - { name: lote, emptyDir: { sizeLimit: 1Gi } }

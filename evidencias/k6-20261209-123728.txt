@@ -1,0 +1,23 @@
+
+     Ô£ô cuentas 200
+     Ô£ô transferencia 201
+     Ô£ô movimientos 200
+
+     checks.........................: 100.00% 29690 out of 29690
+     data_received..................: 25 MB   168 kB/s
+     data_sent......................: 6.1 MB  42 kB/s
+     http_req_blocked...............: avg=7.36┬Ás   med=3.33┬Ás   p(95)=5.99┬Ás   max=71.16ms 
+     http_req_connecting............: avg=1.22┬Ás   med=0s       p(95)=0s       max=24.11ms 
+   Ô£ô http_req_duration..............: avg=7.41ms   med=2.86ms   p(95)=21.08ms  max=153.33ms
+       { expected_response:true }...: avg=7.41ms   med=2.86ms   p(95)=21.08ms  max=153.33ms
+   Ô£ô http_req_failed................: 0.00%   0 out of 29690
+     http_req_receiving.............: avg=58.9┬Ás   med=51.38┬Ás  p(95)=117.73┬Ás max=937.03┬Ás
+     http_req_sending...............: avg=12.72┬Ás  med=9.34┬Ás   p(95)=27.04┬Ás  max=871.17┬Ás
+     http_req_tls_handshaking.......: avg=0s       med=0s       p(95)=0s       max=0s      
+     http_req_waiting...............: avg=7.34ms   med=2.78ms   p(95)=20.99ms  max=153.24ms
+     http_reqs......................: 29690   203.91043/s
+     iteration_duration.............: avg=564.06ms med=563.05ms p(95)=788.82ms max=870.24ms
+     iterations.....................: 15548   106.783407/s
+     vus............................: 1       min=1              max=80
+     vus_max........................: 80      min=80             max=80
+

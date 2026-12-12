@@ -1,0 +1,17 @@
+hora,segundos,servicio,cpu,replicas_actuales,replicas_deseadas
+08:53:08,10,web,2,2,2
+08:53:08,10,cuentas,2,2,2
+08:53:08,10,transferencias,3,2,2
+08:53:08,10,antifraude,2,2,2
+08:53:18,20,web,2,2,2
+08:53:18,20,cuentas,3,2,2
+08:53:18,20,transferencias,8,2,2
+08:53:18,20,antifraude,24,2,2
+08:53:29,31,web,2,2,2
+08:53:29,31,cuentas,3,2,2
+08:53:29,31,transferencias,8,2,2
+08:53:29,31,antifraude,24,2,2
+08:53:39,41,web,27,2,2
+08:53:39,41,cuentas,80,2,3
+08:53:39,41,transferencias,58,2,2
+08:53:39,41,antifraude,55,2,2

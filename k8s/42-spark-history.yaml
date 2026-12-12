@@ -1,0 +1,36 @@
+# History Server: auditoría del DAG y del plan físico DESPUÉS de que el job terminó (localhost:18080).
+# Se aplica después del Job de carga, porque necesita que exista s3a://datalake/spark-events.
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: spark-history, namespace: analitica }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: spark-history } }
+  template:
+    metadata: { labels: { app: spark-history, componente: spark } }
+    spec:
+      nodeSelector: { zona: privada }
+      containers:
+        - name: history
+          image: banco/spark:2.0
+          imagePullPolicy: IfNotPresent
+          command: ["/opt/spark/bin/spark-class", "org.apache.spark.deploy.history.HistoryServer"]
+          envFrom: [{ secretRef: { name: credenciales-s3 } }]
+          env:
+            - { name: SPARK_NO_DAEMONIZE, value: "true" }
+            - { name: SPARK_CONF_DIR, value: /opt/spark/conf-k8s }
+          ports: [{ containerPort: 18080 }]
+          resources:
+            requests: { cpu: 100m, memory: 512Mi }
+            limits:   { cpu: 500m, memory: 768Mi }
+          volumeMounts: [{ name: conf, mountPath: /opt/spark/conf-k8s }]
+      volumes:
+        - { name: conf, configMap: { name: spark-config } }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: spark-history, namespace: analitica }
+spec:
+  type: NodePort
+  selector: { app: spark-history }
+  ports: [{ name: http, port: 18080, targetPort: 18080, nodePort: 31808 }]

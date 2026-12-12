@@ -1,0 +1,23 @@
+# Generador de carga (k6) dentro del clúster. Lo lanza scripts/04-prueba-carga.ps1,
+# que reemplaza __PERFIL__ y crea el ConfigMap k6-script con k6/carga.js.
+apiVersion: batch/v1
+kind: Job
+metadata: { name: k6, namespace: carga }
+spec:
+  backoffLimit: 0
+  ttlSecondsAfterFinished: 1800
+  template:
+    metadata: { labels: { app: k6 } }
+    spec:
+      restartPolicy: Never
+      nodeSelector: { zona: publica }        # el "cliente" entra por el mismo nodo que el Ingress
+      containers:
+        - name: k6
+          image: grafana/k6:0.55.0
+          args: ["run", "--quiet", "-e", "PERFIL=__PERFIL__", "/scripts/carga.js"]
+          resources:
+            requests: { cpu: 250m, memory: 128Mi }
+            limits:   { cpu: "1",  memory: 512Mi }
+          volumeMounts: [{ name: script, mountPath: /scripts }]
+      volumes:
+        - { name: script, configMap: { name: k6-script } }

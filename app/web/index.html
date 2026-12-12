@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Banco Andino Digital · Banca por Internet</title>
+<style>
+  :root { --fondo:#0B1220; --panel:#111A2E; --panel2:#16223D; --borde:#22314F; --texto:#E8EDF5; --tenue:#94A3B8;
+          --acento:#FACC15; --ok:#22C55E; --obs:#F59E0B; --mal:#EF4444;
+          --c-web:#A78BFA; --c-cuentas:#38BDF8; --c-transferencias:#FACC15; --c-antifraude:#FB7185; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; background:var(--fondo); color:var(--texto); }
+  header { display:flex; align-items:center; justify-content:space-between; padding:14px 28px; border-bottom:1px solid var(--borde); }
+  header h1 { font-size:20px; margin:0; } header h1 span { color:var(--acento); }
+  header label { color:var(--tenue); font-size:14px; margin-right:8px; }
+  select, input, button { font:inherit; font-size:14px; padding:8px 10px; border-radius:8px; border:1px solid var(--borde);
+                          background:var(--fondo); color:var(--texto); }
+  button { background:var(--acento); color:#111; border:none; font-weight:700; cursor:pointer; }
+  button.sec { background:var(--panel2); color:var(--texto); border:1px solid var(--borde); }
+  button:disabled { opacity:.5; cursor:wait; }
+  main { display:grid; grid-template-columns: 1.35fr 1fr; gap:20px; padding:20px 28px; }
+  .panel { background:var(--panel); border:1px solid var(--borde); border-radius:12px; padding:18px 20px; }
+  .panel h2 { font-size:17px; margin:0 0 14px; }
+  .cuentas { display:grid; grid-template-columns:1fr 1fr; gap:14px; margin-bottom:18px; }
+  .cuenta { background:var(--panel2); border:2px solid transparent; border-radius:10px; padding:14px 16px; cursor:pointer; }
+  .cuenta.activa { border-color:var(--acento); }
+  .cuenta .tipo { font-size:12px; color:var(--tenue); letter-spacing:1px; }
+  .cuenta .num { font-family: ui-monospace, Consolas, monospace; font-size:13px; color:var(--tenue); }
+  .cuenta .saldo { font-size:26px; font-weight:800; margin-top:6px; color:var(--acento); }
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  th { text-align:left; color:var(--tenue); font-weight:600; padding:6px 8px; border-bottom:1px solid var(--borde); }
+  td { padding:7px 8px; border-bottom:1px solid #18243d; }
+  td.m { white-space:nowrap; text-align:right; font-family: ui-monospace, Consolas, monospace; }
+  .cargo { color:#FCA5A5; } .abono { color:#86EFAC; }
+  .form { display:grid; grid-template-columns: 1fr 1fr; gap:10px; }
+  .form label { font-size:12px; color:var(--tenue); display:block; margin-bottom:4px; }
+  .form .full { grid-column: 1 / -1; }
+  .form input, .form select { width:100%; }
+  .resultado { margin-top:12px; padding:12px 14px; border-radius:10px; background:var(--panel2); font-size:14px; display:none; }
+  .resultado.ok { border-left:5px solid var(--ok); } .resultado.obs { border-left:5px solid var(--obs); } .resultado.mal { border-left:5px solid var(--mal); }
+  .ruta { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin-top:6px; }
+  .chip { font-family: ui-monospace, Consolas, monospace; font-size:12px; padding:4px 8px; border-radius:6px; background:#0B1220; border:1px solid var(--borde); }
+  .chip b { font-family: system-ui, sans-serif; }
+  .flecha { color:var(--tenue); }
+  #registro { font-family: ui-monospace, Consolas, monospace; font-size:12px; max-height:230px; overflow:auto; }
+  #registro div { padding:3px 0; border-bottom:1px dashed #1b2945; white-space:nowrap; }
+  .barras .fila { display:flex; align-items:center; gap:8px; margin:5px 0; font-family: ui-monospace, Consolas, monospace; font-size:12px; }
+  .barras .fila .n { width:230px; overflow:hidden; text-overflow:ellipsis; }
+  .barras .fila .b { height:14px; border-radius:3px; }
+  .estado { font-size:13px; color:var(--tenue); }
+  .pill { display:inline-block; padding:2px 8px; border-radius:999px; font-size:12px; font-weight:700; }
+  .pill.ok { background:#14532D; color:#BBF7D0; } .pill.obs { background:#78350F; color:#FDE68A; } .pill.mal { background:#7F1D1D; color:#FECACA; }
+  @media (max-width: 1100px) { main { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Banco <span>Andino</span> Digital · Banca por Internet</h1>
+  <div><label for="cliente">Cliente</label><select id="cliente"></select></div>
+</header>
+
+<main>
+  <section>
+    <div class="panel">
+      <h2>Mis cuentas <span class="estado" id="fuente"></span></h2>
+      <div class="cuentas" id="cuentas"></div>
+      <h2>Últimos movimientos <span class="estado" id="cuentaSel"></span></h2>
+      <table><thead><tr><th>Fecha</th><th>Descripción</th><th>Pod</th><th style="text-align:right">Monto</th><th style="text-align:right">Saldo</th></tr></thead>
+        <tbody id="movs"></tbody></table>
+    </div>
+  </section>
+
+  <section style="display:flex;flex-direction:column;gap:20px">
+    <div class="panel">
+      <h2>Nueva transferencia</h2>
+      <div class="form">
+        <div><label>Desde</label><select id="origen"></select></div>
+        <div><label>Monto (S/)</label><input id="monto" type="number" min="0.01" step="0.01" value="120.00"></div>
+        <div class="full"><label>Hacia (número de cuenta)</label>
+          <input id="destino" list="destinos" placeholder="191000xxxxx"><datalist id="destinos"></datalist></div>
+        <div class="full"><label>Descripción</label><input id="desc" value="Pago de servicios" maxlength="80"></div>
+        <div class="full" style="display:flex;gap:10px">
+          <button id="btnTx">Transferir</button>
+          <button class="sec" id="btnAlto" title="S/ 12 000: el motor antifraude la rechaza">Probar monto alto</button>
+        </div>
+      </div>
+      <div class="resultado" id="resultado"></div>
+    </div>
+
+    <div class="panel">
+      <h2>¿Qué pods me atendieron?</h2>
+      <div class="ruta" id="rutaActual"><span class="estado">Haz una operación para ver la ruta.</span></div>
+      <div style="display:flex;gap:10px;margin:14px 0 8px;align-items:center">
+        <button class="sec" id="btnRafaga">Ráfaga de 30 consultas</button>
+        <span class="estado">reparto del balanceador entre réplicas</span>
+      </div>
+      <div class="barras" id="barras"></div>
+      <div id="registro"></div>
+    </div>
+  </section>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const COLOR = { web:'var(--c-web)', cuentas:'var(--c-cuentas)', transferencias:'var(--c-transferencias)', antifraude:'var(--c-antifraude)' };
+const soles = (n) => 'S/ ' + Number(n).toLocaleString('es-PE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+let cuentaActiva = null;
+
+function chip(servicio, pod) {
+  return `<span class="chip" style="border-color:${COLOR[servicio]}"><b style="color:${COLOR[servicio]}">${servicio}</b> ${pod || '—'}</span>`;
+}
+function mostrarRuta(ruta) {
+  const orden = ['web', 'transferencias', 'antifraude', 'cuentas'].filter(s => ruta[s]);
+  $('rutaActual').innerHTML = orden.map(s => chip(s, ruta[s])).join('<span class="flecha">→</span>');
+}
+function registrar(texto, ruta) {
+  const d = document.createElement('div');
+  const hora = new Date().toLocaleTimeString('es-PE');
+  d.innerHTML = `${hora}  ${texto}  ` + Object.entries(ruta).map(([s, p]) => `<span style="color:${COLOR[s]}">${p}</span>`).join(' · ');
+  $('registro').prepend(d);
+  while ($('registro').children.length > 40) $('registro').lastChild.remove();
+}
+
+async function api(ruta, opciones = {}) {
+  const r = await fetch(ruta, { headers: { 'Content-Type': 'application/json' }, ...opciones });
+  let cuerpo = {};
+  try { cuerpo = await r.json(); } catch (e) {}
+  const servicio = ruta.startsWith('/api/transferencias') ? 'transferencias' : 'cuentas';
+  const rutaPods = { web: r.headers.get('X-Pod-Web'), [servicio]: r.headers.get('X-Pod') };
+  return { ok: r.ok, status: r.status, cuerpo, rutaPods };
+}
+
+async function cargarClientes() {
+  const { ok, cuerpo, rutaPods } = await api('/api/cuentas/clientes');
+  if (!ok) { $('cuentas').innerHTML = '<p class="estado">No se pudo cargar clientes (¿servicio cuentas listo?).</p>'; return; }
+  $('cliente').innerHTML = cuerpo.clientes.map(c => `<option value="${c.id}">${String(c.id).padStart(2, '0')} · ${c.nombre}</option>`).join('');
+  $('destinos').innerHTML = cuerpo.clientes.flatMap(c => [1, 2].map(n =>
+    `<option value="191000${String(c.id).padStart(4, '0')}${n}">${c.nombre} (${n === 1 ? 'Ahorros' : 'Corriente'})</option>`)).join('');
+  mostrarRuta(rutaPods);
+  await cargarCuentas();
+}
+
+async function cargarCuentas() {
+  const { ok, cuerpo, rutaPods } = await api(`/api/cuentas/clientes/${$('cliente').value}/cuentas`);
+  if (!ok) return;
+  $('fuente').textContent = `· leído de ${cuerpo.fuente}`;
+  $('cuentas').innerHTML = cuerpo.cuentas.map(c => `
+    <div class="cuenta ${c.numero === cuentaActiva ? 'activa' : ''}" data-n="${c.numero}">
+      <div class="tipo">CUENTA ${c.tipo}</div><div class="num">${c.numero}</div><div class="saldo">${soles(c.saldo)}</div></div>`).join('');
+  document.querySelectorAll('.cuenta').forEach(el => el.onclick = () => { cuentaActiva = el.dataset.n; cargarCuentas(); });
+  $('origen').innerHTML = cuerpo.cuentas.map(c => `<option value="${c.numero}">${c.tipo} ${c.numero} · ${soles(c.saldo)}</option>`).join('');
+  if (!cuentaActiva || !cuerpo.cuentas.some(c => c.numero === cuentaActiva)) cuentaActiva = cuerpo.cuentas[0].numero;
+  document.querySelectorAll('.cuenta').forEach(el => el.classList.toggle('activa', el.dataset.n === cuentaActiva));
+  $('origen').value = cuentaActiva;
+  registrar(`GET cuentas cliente ${$('cliente').value}`, rutaPods);
+  await cargarMovimientos();
+}
+
+async function cargarMovimientos() {
+  const { ok, cuerpo } = await api(`/api/cuentas/cuentas/${cuentaActiva}/movimientos?limite=12`);
+  if (!ok) return;
+  $('cuentaSel').textContent = '· ' + cuentaActiva;
+  $('movs').innerHTML = cuerpo.movimientos.map(m => `<tr>
+      <td>${new Date(m.fecha).toLocaleString('es-PE', { dateStyle: 'short', timeStyle: 'medium' })}</td>
+      <td>${m.descripcion}</td><td style="color:var(--c-cuentas);font-family:ui-monospace,monospace;font-size:11px">${m.atendido_por}</td>
+      <td class="m ${m.tipo === 'CARGO' ? 'cargo' : 'abono'}">${m.tipo === 'CARGO' ? '−' : '+'}${soles(m.monto)}</td>
+      <td class="m">${soles(m.saldo)}</td></tr>`).join('');
+}
+
+async function transferir(montoForzado) {
+  const destino = $('destino').value.trim();
+  if (!/^\d{10,20}$/.test(destino)) { mostrarResultado('mal', 'Ingresa un número de cuenta destino válido.'); return; }
+  $('btnTx').disabled = true;
+  const cuerpoTx = { origen: $('origen').value, destino, monto: (montoForzado || Number($('monto').value)).toFixed(2), descripcion: $('desc').value };
+  const { status, cuerpo, rutaPods } = await api('/api/transferencias/transferencias', { method: 'POST', body: JSON.stringify(cuerpoTx) });
+  $('btnTx').disabled = false;
+  const ruta = { web: rutaPods.web, ...(cuerpo.ruta || {}) };
+  mostrarRuta(ruta);
+  if (status >= 500) { mostrarResultado('mal', `HTTP ${status}: ${cuerpo.detail || 'servicio no disponible'}`); registrar(`POST transferencia → ${status}`, ruta); return; }
+  if (status >= 400) { mostrarResultado('mal', `HTTP ${status}: ${JSON.stringify(cuerpo.detail || cuerpo)}`); return; }
+  const clase = cuerpo.estado === 'APROBADA' ? 'ok' : (cuerpo.estado === 'OBSERVADA' ? 'obs' : 'mal');
+  mostrarResultado(clase, `<span class="pill ${clase}">${cuerpo.estado}</span> ${soles(cuerpoTx.monto)} → ${destino}<br>
+     Puntaje de riesgo: <b>${cuerpo.puntaje}</b>/100 · ${cuerpo.motivo}<br><span class="estado">Operación ${cuerpo.id.slice(0, 8).toUpperCase()}</span>`);
+  registrar(`POST transferencia ${cuerpo.estado}`, ruta);
+  await cargarCuentas();
+}
+function mostrarResultado(clase, html) { const r = $('resultado'); r.className = 'resultado ' + clase; r.style.display = 'block'; r.innerHTML = html; }
+
+async function rafaga() {
+  $('btnRafaga').disabled = true;
+  const conteo = {};
+  await Promise.all(Array.from({ length: 30 }, async () => {
+    const { rutaPods } = await api(`/api/cuentas/clientes/${$('cliente').value}/cuentas`);
+    for (const [s, p] of Object.entries(rutaPods)) if (p) conteo[`${s}|${p}`] = (conteo[`${s}|${p}`] || 0) + 1;
+  }));
+  const max = Math.max(...Object.values(conteo));
+  $('barras').innerHTML = Object.entries(conteo).sort().map(([k, n]) => {
+    const [s, p] = k.split('|');
+    return `<div class="fila"><span class="n" style="color:${COLOR[s]}">${s} ${p}</span>
+      <span class="b" style="width:${Math.round(n / max * 180)}px;background:${COLOR[s]}"></span><span>${n}</span></div>`;
+  }).join('');
+  $('btnRafaga').disabled = false;
+}
+
+$('cliente').onchange = () => { cuentaActiva = null; cargarCuentas(); };
+$('btnTx').onclick = () => transferir();
+$('btnAlto').onclick = () => transferir(12000);
+$('btnRafaga').onclick = rafaga;
+cargarClientes();
+</script>
+</body>
+</html>

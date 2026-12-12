@@ -1,0 +1,9 @@
+hora,segundos,servicio,cpu,replicas_actuales,replicas_deseadas
+09:08:15,10,web,2,2,2
+09:08:15,10,cuentas,2,2,2
+09:08:15,10,transferencias,2,2,2
+09:08:15,10,antifraude,2,2,2
+09:08:25,20,web,2,2,2
+09:08:25,20,cuentas,4,2,2
+09:08:25,20,transferencias,2,2,2
+09:08:25,20,antifraude,2,2,2

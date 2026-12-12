@@ -1,0 +1,147 @@
+# Segmentación tipo "subredes + grupos de seguridad", aplicada por Calico.
+# Modelo: denegar todo por defecto y abrir solo los flujos necesarios.
+#
+#   Internet ─► Ingress (ns ingress-nginx) ─► web:8080 (dmz)
+#   web ─► cuentas:8000, transferencias:8000 (app)
+#   transferencias ─► antifraude:8000, cuentas:8000
+#   cuentas, transferencias ─► postgres:5432 ; cuentas, antifraude ─► redis:6379 (datos)
+#   spark (analitica) ─► minio:9000 (datos)        monitoring ─► todo (/metrics y sondas)
+# ---------------------------------------------------------------- denegar por defecto
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: denegar-todo, namespace: dmz }
+spec: { podSelector: {}, policyTypes: [Ingress] }
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: denegar-todo, namespace: app }
+spec: { podSelector: {}, policyTypes: [Ingress] }
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: denegar-todo, namespace: datos }
+spec: { podSelector: {}, policyTypes: [Ingress, Egress] }
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: denegar-todo, namespace: analitica }
+spec: { podSelector: {}, policyTypes: [Ingress] }
+---
+# ---------------------------------------------------------------- DMZ
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: web-desde-ingress, namespace: dmz }
+spec:
+  podSelector: { matchLabels: { app: web } }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: ingress-nginx } }
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: monitoring } }
+      ports: [{ port: 8080, protocol: TCP }]
+---
+# ---------------------------------------------------------------- APP
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: cuentas, namespace: app }
+spec:
+  podSelector: { matchLabels: { app: cuentas } }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: dmz } }
+          podSelector: { matchLabels: { app: web } }
+        - podSelector: { matchLabels: { app: transferencias } }
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: monitoring } }
+      ports: [{ port: 8000, protocol: TCP }]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: transferencias, namespace: app }
+spec:
+  podSelector: { matchLabels: { app: transferencias } }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: dmz } }
+          podSelector: { matchLabels: { app: web } }
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: monitoring } }
+      ports: [{ port: 8000, protocol: TCP }]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: antifraude, namespace: app }
+spec:
+  podSelector: { matchLabels: { app: antifraude } }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector: { matchLabels: { app: transferencias } }   # solo lo llama transferencias
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: monitoring } }
+      ports: [{ port: 8000, protocol: TCP }]
+---
+# ---------------------------------------------------------------- DATOS
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: postgres, namespace: datos }
+spec:
+  podSelector: { matchLabels: { app: postgres } }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: app } }
+          podSelector: { matchExpressions: [{ key: app, operator: In, values: [cuentas, transferencias] }] }
+      ports: [{ port: 5432 }]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: redis, namespace: datos }
+spec:
+  podSelector: { matchLabels: { app: redis } }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: app } }
+      ports: [{ port: 6379 }]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: minio, namespace: datos }
+spec:
+  podSelector: { matchLabels: { app: minio } }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: analitica } }
+      ports: [{ port: 9000 }]
+    - from:
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: monitoring } }
+---
+# La capa de datos NO sale a Internet: solo DNS interno (equivale a subred privada sin NAT).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: solo-dns, namespace: datos }
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: kube-system } }
+          podSelector: { matchLabels: { k8s-app: kube-dns } }
+      ports: [{ port: 53, protocol: UDP }, { port: 53, protocol: TCP }]
+---
+# ---------------------------------------------------------------- ANALÍTICA
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: spark, namespace: analitica }
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector: {}                       # master <-> workers <-> driver
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: monitoring } }
+    - ports:                                    # consolas web publicadas por NodePort (solo lectura)
+        - { port: 8080 }
+        - { port: 4040 }
+        - { port: 18080 }

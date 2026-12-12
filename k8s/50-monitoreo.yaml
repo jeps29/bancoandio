@@ -1,0 +1,160 @@
+# Observabilidad: qué medir (ServiceMonitor/PodMonitor), sondas de disponibilidad (Probe + blackbox),
+# reglas de alerta y publicación de Grafana/Prometheus por el Ingress. Requiere kube-prometheus-stack.
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata: { name: microservicios, namespace: monitoring }
+spec:
+  namespaceSelector: { matchNames: [app] }
+  selector: { matchLabels: { nivel: api } }
+  endpoints:
+    - { port: http, path: /metrics, interval: 10s }
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata: { name: spark, namespace: monitoring }
+spec:
+  namespaceSelector: { matchNames: [analitica] }
+  selector: { matchLabels: { componente: spark } }
+  podMetricsEndpoints:
+    - { targetPort: 8080, path: /metrics/master/prometheus, interval: 15s }
+    - { targetPort: 8081, path: /metrics/prometheus, interval: 15s }
+---
+# ---------------- Sondas de disponibilidad "desde fuera" (blackbox exporter, cada 5 s)
+apiVersion: monitoring.coreos.com/v1
+kind: Probe
+metadata: { name: banca-ingress, namespace: monitoring }
+spec:
+  jobName: disponibilidad
+  interval: 5s
+  module: http_2xx
+  prober: { url: blackbox.monitoring.svc.cluster.local:9115 }
+  targets:
+    staticConfig:
+      static: [http://ingress-nginx-controller.ingress-nginx.svc.cluster.local/]
+      labels: { servicio: "banca (ingress)" }
+---
+apiVersion: monitoring.coreos.com/v1
+kind: Probe
+metadata: { name: web, namespace: monitoring }
+spec:
+  jobName: disponibilidad
+  interval: 5s
+  module: http_2xx
+  prober: { url: blackbox.monitoring.svc.cluster.local:9115 }
+  targets:
+    staticConfig:
+      static: [http://web.dmz.svc.cluster.local/salud]
+      labels: { servicio: web }
+---
+apiVersion: monitoring.coreos.com/v1
+kind: Probe
+metadata: { name: cuentas, namespace: monitoring }
+spec:
+  jobName: disponibilidad
+  interval: 5s
+  module: http_2xx
+  prober: { url: blackbox.monitoring.svc.cluster.local:9115 }
+  targets:
+    staticConfig:
+      static: [http://cuentas.app.svc.cluster.local:8000/health/ready]
+      labels: { servicio: cuentas }
+---
+apiVersion: monitoring.coreos.com/v1
+kind: Probe
+metadata: { name: transferencias, namespace: monitoring }
+spec:
+  jobName: disponibilidad
+  interval: 5s
+  module: http_2xx
+  prober: { url: blackbox.monitoring.svc.cluster.local:9115 }
+  targets:
+    staticConfig:
+      static: [http://transferencias.app.svc.cluster.local:8000/health/ready]
+      labels: { servicio: transferencias }
+---
+apiVersion: monitoring.coreos.com/v1
+kind: Probe
+metadata: { name: antifraude, namespace: monitoring }
+spec:
+  jobName: disponibilidad
+  interval: 5s
+  module: http_2xx
+  prober: { url: blackbox.monitoring.svc.cluster.local:9115 }
+  targets:
+    staticConfig:
+      static: [http://antifraude.app.svc.cluster.local:8000/health/ready]
+      labels: { servicio: antifraude }
+---
+# ---------------- Reglas de alerta
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata: { name: banco-andino, namespace: monitoring }
+spec:
+  groups:
+    - name: banco-andino
+      rules:
+        - alert: ServicioNoDisponible
+          expr: probe_success{job="disponibilidad"} == 0
+          for: 20s
+          labels: { severidad: critica }
+          annotations:
+            resumen: "{{ $labels.servicio }} no responde ({{ $labels.instance }})"
+        - alert: NodoCaido
+          expr: kube_node_status_condition{condition="Ready",status="true"} == 0
+          for: 15s
+          labels: { severidad: critica }
+          annotations:
+            resumen: "El nodo {{ $labels.node }} no está Ready"
+        - alert: ReplicasIncompletas
+          expr: kube_deployment_status_replicas_available{namespace=~"app|dmz"} < kube_deployment_spec_replicas{namespace=~"app|dmz"}
+          for: 30s
+          labels: { severidad: advertencia }
+          annotations:
+            resumen: "{{ $labels.deployment }}: réplicas disponibles por debajo de las deseadas"
+        - alert: LatenciaAlta
+          expr: histogram_quantile(0.95, sum by (servicio, le) (rate(http_latencia_segundos_bucket[1m]))) > 0.5
+          for: 1m
+          labels: { severidad: advertencia }
+          annotations:
+            resumen: "Latencia p95 de {{ $labels.servicio }} sobre 500 ms"
+        - alert: ErroresServidor
+          expr: sum by (servicio) (rate(http_peticiones_total{codigo=~"5.."}[1m])) / sum by (servicio) (rate(http_peticiones_total[1m])) > 0.01
+          for: 1m
+          labels: { severidad: critica }
+          annotations:
+            resumen: "Más de 1 % de errores 5xx en {{ $labels.servicio }}"
+        - alert: PodReiniciandose
+          expr: increase(kube_pod_container_status_restarts_total{namespace=~"app|dmz|datos|analitica"}[10m]) > 2
+          labels: { severidad: advertencia }
+          annotations:
+            resumen: "{{ $labels.pod }} se reinició más de 2 veces en 10 minutos"
+---
+# ---------------- Grafana y Prometheus detrás del mismo Ingress (http://localhost:8088/...)
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: grafana
+  namespace: monitoring
+  annotations:
+    nginx.ingress.kubernetes.io/use-regex: "true"
+    nginx.ingress.kubernetes.io/rewrite-target: /$2
+spec:
+  ingressClassName: nginx
+  rules:
+    - http:
+        paths:
+          - path: /grafana(/|$)(.*)
+            pathType: ImplementationSpecific
+            backend: { service: { name: monitoreo-grafana, port: { number: 80 } } }
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata: { name: prometheus, namespace: monitoring }
+spec:
+  ingressClassName: nginx
+  rules:
+    - http:
+        paths:
+          - path: /prometheus
+            pathType: Prefix
+            backend: { service: { name: monitoreo-prometheus, port: { number: 9090 } } }

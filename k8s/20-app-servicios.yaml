@@ -1,0 +1,283 @@
+# Capa de aplicación (subred privada): 3 microservicios FastAPI, cada uno con Deployment, Service,
+# HPA (autoescalado) y PDB. Ningún Service es NodePort/LoadBalancer: solo se llega a ellos desde el front web.
+apiVersion: v1
+kind: Secret
+metadata: { name: credenciales-bd, namespace: app }
+type: Opaque
+stringData:
+  PG_PASSWORD: cambiar-esta-clave     # debe coincidir con datos/credenciales
+---
+# ===================== cuentas: clientes, cuentas y movimientos (SQL + caché Redis)
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: cuentas, namespace: app, labels: { app: cuentas, nivel: api } }
+spec:
+  replicas: 2
+  revisionHistoryLimit: 3
+  strategy: { type: RollingUpdate, rollingUpdate: { maxUnavailable: 0, maxSurge: 1 } }   # despliegue sin caída
+  selector: { matchLabels: { app: cuentas } }
+  template:
+    metadata:
+      labels: { app: cuentas, nivel: api }
+      annotations:
+        kubernetes.io/ingress-bandwidth: 50M    # cuota de red (plugin CNI bandwidth)
+        kubernetes.io/egress-bandwidth: 50M
+    spec:
+      nodeSelector: { zona: privada }
+      # Réplicas repartidas entre nodos: si un nodo cae, sobreviven las del otro.
+      topologySpreadConstraints:
+        - { maxSkew: 1, topologyKey: kubernetes.io/hostname, whenUnsatisfiable: ScheduleAnyway, labelSelector: { matchLabels: { app: cuentas } } }
+      # Kubernetes espera 300 s por defecto antes de mover pods de un nodo caído; se reduce a 20 s.
+      tolerations:
+        - { key: node.kubernetes.io/unreachable, operator: Exists, effect: NoExecute, tolerationSeconds: 20 }
+        - { key: node.kubernetes.io/not-ready,   operator: Exists, effect: NoExecute, tolerationSeconds: 20 }
+      securityContext: { runAsNonRoot: true, runAsUser: 10001 }
+      containers:
+        - name: cuentas
+          image: banco/cuentas:2.0
+          imagePullPolicy: IfNotPresent
+          ports: [{ name: http, containerPort: 8000 }]
+          env:
+            - name: POD_NAME
+              valueFrom: { fieldRef: { fieldPath: metadata.name } }
+            - name: NODE_NAME
+              valueFrom: { fieldRef: { fieldPath: spec.nodeName } }
+            - { name: PG_HOST, value: "postgres.datos.svc.cluster.local" }
+            - { name: REDIS_HOST, value: "redis.datos.svc.cluster.local" }
+            - name: PG_PASSWORD
+              valueFrom: { secretKeyRef: { name: credenciales-bd, key: PG_PASSWORD } }
+          resources:
+            requests: { cpu: 100m, memory: 96Mi, ephemeral-storage: 32Mi }
+            limits:   { cpu: 400m, memory: 256Mi, ephemeral-storage: 128Mi }
+          securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true }
+          volumeMounts: [{ name: tmp, mountPath: /tmp }]
+          startupProbe:
+            httpGet: { path: /health/live, port: http }
+            periodSeconds: 2
+            failureThreshold: 60
+          livenessProbe:
+            httpGet: { path: /health/live, port: http }
+            periodSeconds: 10
+            failureThreshold: 3
+          readinessProbe:
+            httpGet: { path: /health/ready, port: http }
+            periodSeconds: 3
+            failureThreshold: 2
+      volumes:
+        - { name: tmp, emptyDir: { sizeLimit: 32Mi } }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: cuentas, namespace: app, labels: { app: cuentas, nivel: api } }
+spec:
+  type: ClusterIP                 # balanceo L4 interno entre réplicas
+  selector: { app: cuentas }
+  ports: [{ name: http, port: 8000, targetPort: http }]
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata: { name: cuentas, namespace: app }
+spec:
+  scaleTargetRef: { apiVersion: apps/v1, kind: Deployment, name: cuentas }
+  minReplicas: 2
+  maxReplicas: 6
+  metrics:
+    - type: Resource
+      resource: { name: cpu, target: { type: Utilization, averageUtilization: 60 } }
+  behavior:
+    scaleUp:
+      stabilizationWindowSeconds: 0
+      policies: [{ type: Pods, value: 2, periodSeconds: 15 }]
+    scaleDown:
+      stabilizationWindowSeconds: 60      # 60 s para que se vea en la demo (producción: ~300 s)
+      policies: [{ type: Pods, value: 1, periodSeconds: 20 }]
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: { name: cuentas, namespace: app }
+spec:
+  minAvailable: 1
+  selector: { matchLabels: { app: cuentas } }
+---
+# ===================== transferencias: orquesta antifraude -> cuentas y registra la operación
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: transferencias, namespace: app, labels: { app: transferencias, nivel: api } }
+spec:
+  replicas: 2
+  revisionHistoryLimit: 3
+  strategy: { type: RollingUpdate, rollingUpdate: { maxUnavailable: 0, maxSurge: 1 } }   # despliegue sin caída
+  selector: { matchLabels: { app: transferencias } }
+  template:
+    metadata:
+      labels: { app: transferencias, nivel: api }
+      annotations:
+        kubernetes.io/ingress-bandwidth: 50M    # cuota de red (plugin CNI bandwidth)
+        kubernetes.io/egress-bandwidth: 50M
+    spec:
+      nodeSelector: { zona: privada }
+      # Réplicas repartidas entre nodos: si un nodo cae, sobreviven las del otro.
+      topologySpreadConstraints:
+        - { maxSkew: 1, topologyKey: kubernetes.io/hostname, whenUnsatisfiable: ScheduleAnyway, labelSelector: { matchLabels: { app: transferencias } } }
+      # Kubernetes espera 300 s por defecto antes de mover pods de un nodo caído; se reduce a 20 s.
+      tolerations:
+        - { key: node.kubernetes.io/unreachable, operator: Exists, effect: NoExecute, tolerationSeconds: 20 }
+        - { key: node.kubernetes.io/not-ready,   operator: Exists, effect: NoExecute, tolerationSeconds: 20 }
+      securityContext: { runAsNonRoot: true, runAsUser: 10001 }
+      containers:
+        - name: transferencias
+          image: banco/transferencias:2.0
+          imagePullPolicy: IfNotPresent
+          ports: [{ name: http, containerPort: 8000 }]
+          env:
+            - name: POD_NAME
+              valueFrom: { fieldRef: { fieldPath: metadata.name } }
+            - name: NODE_NAME
+              valueFrom: { fieldRef: { fieldPath: spec.nodeName } }
+            - { name: PG_HOST, value: "postgres.datos.svc.cluster.local" }
+            - { name: URL_CUENTAS, value: "http://cuentas.app.svc.cluster.local:8000" }
+            - { name: URL_ANTIFRAUDE, value: "http://antifraude.app.svc.cluster.local:8000" }
+            - name: PG_PASSWORD
+              valueFrom: { secretKeyRef: { name: credenciales-bd, key: PG_PASSWORD } }
+          resources:
+            requests: { cpu: 100m, memory: 96Mi, ephemeral-storage: 32Mi }
+            limits:   { cpu: 400m, memory: 256Mi, ephemeral-storage: 128Mi }
+          securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true }
+          volumeMounts: [{ name: tmp, mountPath: /tmp }]
+          startupProbe:
+            httpGet: { path: /health/live, port: http }
+            periodSeconds: 2
+            failureThreshold: 60
+          livenessProbe:
+            httpGet: { path: /health/live, port: http }
+            periodSeconds: 10
+            failureThreshold: 3
+          readinessProbe:
+            httpGet: { path: /health/ready, port: http }
+            periodSeconds: 3
+            failureThreshold: 2
+      volumes:
+        - { name: tmp, emptyDir: { sizeLimit: 32Mi } }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: transferencias, namespace: app, labels: { app: transferencias, nivel: api } }
+spec:
+  type: ClusterIP                 # balanceo L4 interno entre réplicas
+  selector: { app: transferencias }
+  ports: [{ name: http, port: 8000, targetPort: http }]
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata: { name: transferencias, namespace: app }
+spec:
+  scaleTargetRef: { apiVersion: apps/v1, kind: Deployment, name: transferencias }
+  minReplicas: 2
+  maxReplicas: 6
+  metrics:
+    - type: Resource
+      resource: { name: cpu, target: { type: Utilization, averageUtilization: 60 } }
+  behavior:
+    scaleUp:
+      stabilizationWindowSeconds: 0
+      policies: [{ type: Pods, value: 2, periodSeconds: 15 }]
+    scaleDown:
+      stabilizationWindowSeconds: 60      # 60 s para que se vea en la demo (producción: ~300 s)
+      policies: [{ type: Pods, value: 1, periodSeconds: 20 }]
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: { name: transferencias, namespace: app }
+spec:
+  minAvailable: 1
+  selector: { matchLabels: { app: transferencias } }
+---
+# ===================== antifraude: motor de riesgo (CPU intensivo: el que más escala)
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: antifraude, namespace: app, labels: { app: antifraude, nivel: api } }
+spec:
+  replicas: 2
+  revisionHistoryLimit: 3
+  strategy: { type: RollingUpdate, rollingUpdate: { maxUnavailable: 0, maxSurge: 1 } }   # despliegue sin caída
+  selector: { matchLabels: { app: antifraude } }
+  template:
+    metadata:
+      labels: { app: antifraude, nivel: api }
+      annotations:
+        kubernetes.io/ingress-bandwidth: 50M    # cuota de red (plugin CNI bandwidth)
+        kubernetes.io/egress-bandwidth: 50M
+    spec:
+      nodeSelector: { zona: privada }
+      # Réplicas repartidas entre nodos: si un nodo cae, sobreviven las del otro.
+      topologySpreadConstraints:
+        - { maxSkew: 1, topologyKey: kubernetes.io/hostname, whenUnsatisfiable: ScheduleAnyway, labelSelector: { matchLabels: { app: antifraude } } }
+      # Kubernetes espera 300 s por defecto antes de mover pods de un nodo caído; se reduce a 20 s.
+      tolerations:
+        - { key: node.kubernetes.io/unreachable, operator: Exists, effect: NoExecute, tolerationSeconds: 20 }
+        - { key: node.kubernetes.io/not-ready,   operator: Exists, effect: NoExecute, tolerationSeconds: 20 }
+      securityContext: { runAsNonRoot: true, runAsUser: 10001 }
+      containers:
+        - name: antifraude
+          image: banco/antifraude:2.0
+          imagePullPolicy: IfNotPresent
+          ports: [{ name: http, containerPort: 8000 }]
+          env:
+            - name: POD_NAME
+              valueFrom: { fieldRef: { fieldPath: metadata.name } }
+            - name: NODE_NAME
+              valueFrom: { fieldRef: { fieldPath: spec.nodeName } }
+            - { name: REDIS_HOST, value: "redis.datos.svc.cluster.local" }
+            - { name: ITERACIONES_MODELO, value: "12000" }
+          resources:
+            requests: { cpu: 100m, memory: 96Mi, ephemeral-storage: 32Mi }
+            limits:   { cpu: 400m, memory: 256Mi, ephemeral-storage: 128Mi }
+          securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true }
+          volumeMounts: [{ name: tmp, mountPath: /tmp }]
+          startupProbe:
+            httpGet: { path: /health/live, port: http }
+            periodSeconds: 2
+            failureThreshold: 60
+          livenessProbe:
+            httpGet: { path: /health/live, port: http }
+            periodSeconds: 10
+            failureThreshold: 3
+          readinessProbe:
+            httpGet: { path: /health/ready, port: http }
+            periodSeconds: 3
+            failureThreshold: 2
+      volumes:
+        - { name: tmp, emptyDir: { sizeLimit: 32Mi } }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: antifraude, namespace: app, labels: { app: antifraude, nivel: api } }
+spec:
+  type: ClusterIP                 # balanceo L4 interno entre réplicas
+  selector: { app: antifraude }
+  ports: [{ name: http, port: 8000, targetPort: http }]
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata: { name: antifraude, namespace: app }
+spec:
+  scaleTargetRef: { apiVersion: apps/v1, kind: Deployment, name: antifraude }
+  minReplicas: 2
+  maxReplicas: 6
+  metrics:
+    - type: Resource
+      resource: { name: cpu, target: { type: Utilization, averageUtilization: 60 } }
+  behavior:
+    scaleUp:
+      stabilizationWindowSeconds: 0
+      policies: [{ type: Pods, value: 2, periodSeconds: 15 }]
+    scaleDown:
+      stabilizationWindowSeconds: 60      # 60 s para que se vea en la demo (producción: ~300 s)
+      policies: [{ type: Pods, value: 1, periodSeconds: 20 }]
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: { name: antifraude, namespace: app }
+spec:
+  minAvailable: 1
+  selector: { matchLabels: { app: antifraude } }

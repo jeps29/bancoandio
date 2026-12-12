@@ -1,0 +1,144 @@
+# Clúster Apache Spark Standalone: 1 Master + 2 Workers. Lee y escribe en el data lake (MinIO, protocolo S3A).
+# Consolas publicadas por NodePort: Master UI -> localhost:8080 · UI de la aplicación (DAG) -> localhost:4040
+apiVersion: v1
+kind: Secret
+metadata: { name: credenciales-s3, namespace: analitica }
+type: Opaque
+stringData:                       # las lee el proveedor de credenciales S3A desde variables de entorno
+  AWS_ACCESS_KEY_ID: bancoandino
+  AWS_SECRET_ACCESS_KEY: cambiar-esta-clave
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: { name: spark-config, namespace: analitica }
+data:
+  spark-defaults.conf: |
+    spark.hadoop.fs.s3a.endpoint                   http://minio.datos.svc.cluster.local:9000
+    spark.hadoop.fs.s3a.path.style.access          true
+    spark.hadoop.fs.s3a.connection.ssl.enabled     false
+    spark.hadoop.fs.s3a.aws.credentials.provider   com.amazonaws.auth.EnvironmentVariableCredentialsProvider
+    spark.hadoop.fs.s3a.impl                       org.apache.hadoop.fs.s3a.S3AFileSystem
+    spark.eventLog.enabled            true
+    spark.eventLog.dir                s3a://datalake/spark-events
+    spark.history.fs.logDirectory     s3a://datalake/spark-events
+    spark.history.fs.update.interval  10s
+    spark.ui.prometheus.enabled       true
+    spark.sql.adaptive.enabled        true
+    spark.serializer                  org.apache.spark.serializer.KryoSerializer
+    spark.log.level                   WARN
+    # Tolerancia a fallos: reintentos de tareas y exclusión de executors que fallan
+    spark.task.maxFailures            8
+    spark.excludeOnFailure.enabled    true
+  metrics.properties: |
+    *.sink.prometheusServlet.class=org.apache.spark.metrics.sink.PrometheusServlet
+    *.sink.prometheusServlet.path=/metrics/prometheus
+    master.sink.prometheusServlet.path=/metrics/master/prometheus
+    applications.sink.prometheusServlet.path=/metrics/applications/prometheus
+---
+# Servicio headless: DNS estable del master (spark-master-0.spark-master...) que resuelve a la IP del pod.
+apiVersion: v1
+kind: Service
+metadata: { name: spark-master, namespace: analitica, labels: { app: spark-master } }
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector: { app: spark-master }
+  ports:
+    - { name: rpc,   port: 7077 }
+    - { name: webui, port: 8080 }
+    - { name: appui, port: 4040 }
+---
+# Consolas web hacia el host (kind mapea 30080 -> localhost:8080 y 30440 -> localhost:4040)
+apiVersion: v1
+kind: Service
+metadata: { name: spark-ui, namespace: analitica }
+spec:
+  type: NodePort
+  selector: { app: spark-master }
+  ports:
+    - { name: master, port: 8080, targetPort: 8080, nodePort: 30080 }
+    - { name: app,    port: 4040, targetPort: 4040, nodePort: 30440 }
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata: { name: spark-master, namespace: analitica }
+spec:
+  serviceName: spark-master
+  replicas: 1
+  selector: { matchLabels: { app: spark-master } }
+  template:
+    metadata: { labels: { app: spark-master, componente: spark } }
+    spec:
+      # Un StatefulSet no se reprograma solo si su nodo queda "unreachable": se fija al nodo de datos,
+      # y la prueba de caída apaga el otro nodo privado. (Producción: EMR, o master HA con ZooKeeper.)
+      nodeSelector: { rol: datos }
+      containers:
+        - name: master
+          image: banco/spark:2.0
+          imagePullPolicy: IfNotPresent
+          command: ["/opt/spark/bin/spark-class", "org.apache.spark.deploy.master.Master"]
+          args: ["--host", "spark-master-0.spark-master.analitica.svc.cluster.local", "--port", "7077", "--webui-port", "8080"]
+          envFrom: [{ secretRef: { name: credenciales-s3 } }]
+          env:
+            - { name: SPARK_NO_DAEMONIZE, value: "true" }
+            - { name: SPARK_CONF_DIR, value: /opt/spark/conf-k8s }
+            - { name: SPARK_DAEMON_MEMORY, value: 512m }
+          ports: [{ containerPort: 7077 }, { containerPort: 8080 }, { containerPort: 4040 }]
+          resources:
+            # El master también aloja el driver (modo cliente) durante spark-submit
+            requests: { cpu: 500m, memory: 1Gi,    ephemeral-storage: 256Mi }
+            limits:   { cpu: "1",  memory: 1536Mi, ephemeral-storage: 2Gi }
+          readinessProbe:
+            httpGet: { path: /, port: 8080 }
+            periodSeconds: 10
+          volumeMounts: [{ name: conf, mountPath: /opt/spark/conf-k8s }]
+      volumes:
+        - { name: conf, configMap: { name: spark-config } }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: spark-worker, namespace: analitica }
+spec:
+  replicas: 2
+  selector: { matchLabels: { app: spark-worker } }
+  template:
+    metadata: { labels: { app: spark-worker, componente: spark } }
+    spec:
+      nodeSelector: { zona: privada }
+      affinity:
+        podAntiAffinity:          # preferir un worker por nodo
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                topologyKey: kubernetes.io/hostname
+                labelSelector: { matchLabels: { app: spark-worker } }
+      tolerations:
+        - { key: node.kubernetes.io/unreachable, operator: Exists, effect: NoExecute, tolerationSeconds: 20 }
+        - { key: node.kubernetes.io/not-ready,   operator: Exists, effect: NoExecute, tolerationSeconds: 20 }
+      containers:
+        - name: worker
+          image: banco/spark:2.0
+          imagePullPolicy: IfNotPresent
+          command: ["/bin/bash", "-c"]
+          args:
+            - >
+              exec /opt/spark/bin/spark-class org.apache.spark.deploy.worker.Worker
+              --host "$POD_IP" --webui-port 8081 --cores 2 --memory 1g
+              spark://spark-master-0.spark-master.analitica.svc.cluster.local:7077
+          envFrom: [{ secretRef: { name: credenciales-s3 } }]
+          env:
+            - name: POD_IP
+              valueFrom: { fieldRef: { fieldPath: status.podIP } }
+            - { name: SPARK_NO_DAEMONIZE, value: "true" }
+            - { name: SPARK_CONF_DIR, value: /opt/spark/conf-k8s }
+            - { name: SPARK_DAEMON_MEMORY, value: 256m }
+          ports: [{ containerPort: 8081 }]
+          resources:
+            requests: { cpu: 500m, memory: 1280Mi, ephemeral-storage: 512Mi }
+            limits:   { cpu: "2",  memory: 1792Mi, ephemeral-storage: 4Gi }
+          readinessProbe:
+            httpGet: { path: /, port: 8081 }
+            periodSeconds: 10
+          volumeMounts: [{ name: conf, mountPath: /opt/spark/conf-k8s }]
+      volumes:
+        - { name: conf, configMap: { name: spark-config } }

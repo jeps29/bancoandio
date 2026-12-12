@@ -1,0 +1,299 @@
+== Physical Plan ==
+AdaptiveSparkPlan (37)
++- InMemoryTableScan (1)
+      +- InMemoryRelation (2)
+            +- AdaptiveSparkPlan (36)
+               +- == Final Plan ==
+                  * Project (27)
+                  +- * SortMergeJoin FullOuter (26)
+                     :- * Sort (12)
+                     :  +- ShuffleQueryStage (11), Statistics(sizeInBytes=107.5 MiB, rowCount=9.85E+5)
+                     :     +- Exchange (10)
+                     :        +- * Project (9)
+                     :           +- * Filter (8)
+                     :              +- TableCacheQueryStage (7), Statistics(sizeInBytes=101.2 MiB, rowCount=1.00E+6)
+                     :                 +- InMemoryTableScan (3)
+                     :                       +- InMemoryRelation (4)
+                     :                             +- * Project (6)
+                     :                                +- Scan csv  (5)
+                     +- * Sort (25)
+                        +- TableCacheQueryStage (24), Statistics(sizeInBytes=41.2 MiB, rowCount=9.82E+5)
+                           +- InMemoryTableScan (13)
+                                 +- InMemoryRelation (14)
+                                       +- AdaptiveSparkPlan (23)
+                        +- == Final Plan ==
+                           * HashAggregate (19)
+                           +- ShuffleQueryStage (18), Statistics(sizeInBytes=82.4 MiB, rowCount=9.82E+5)
+                              +- Exchange (17)
+                                 +- * HashAggregate (16)
+                                    +- Scan csv  (15)
+                        +- == Initial Plan ==
+                           HashAggregate (22)
+                           +- Exchange (21)
+                              +- HashAggregate (20)
+                                 +- Scan csv  (15)
+               +- == Initial Plan ==
+                  Project (35)
+                  +- SortMergeJoin FullOuter (34)
+                     :- Sort (31)
+                     :  +- Exchange (30)
+                     :     +- Project (29)
+                     :        +- Filter (28)
+                     :           +- InMemoryTableScan (3)
+                     :                 +- InMemoryRelation (4)
+                     :                       +- * Project (6)
+                     :                          +- Scan csv  (5)
+                     +- Sort (33)
+                        +- Exchange (32)
+                           +- InMemoryTableScan (13)
+                                 +- InMemoryRelation (14)
+                                       +- AdaptiveSparkPlan (23)
+                        +- == Final Plan ==
+                           * HashAggregate (19)
+                           +- ShuffleQueryStage (18), Statistics(sizeInBytes=82.4 MiB, rowCount=9.82E+5)
+                              +- Exchange (17)
+                                 +- * HashAggregate (16)
+                                    +- Scan csv  (15)
+                        +- == Initial Plan ==
+                           HashAggregate (22)
+                           +- Exchange (21)
+                              +- HashAggregate (20)
+                                 +- Scan csv  (15)
+
+
+(1) InMemoryTableScan
+Output [14]: [id_tx#695, fecha#42, cuenta#2, canal#4, tipo#3, monto#7, monto_pen#30, veces#636L, monto_liquidado#638, comision#640, fecha_liquidacion#642, resultado#707, diferencia#720, fecha_part#734]
+Arguments: [id_tx#695, fecha#42, cuenta#2, canal#4, tipo#3, monto#7, monto_pen#30, veces#636L, monto_liquidado#638, comision#640, fecha_liquidacion#642, resultado#707, diferencia#720, fecha_part#734]
+
+(2) InMemoryRelation
+Arguments: [id_tx#695, fecha#42, cuenta#2, canal#4, tipo#3, monto#7, monto_pen#30, veces#636L, monto_liquidado#638, comision#640, fecha_liquidacion#642, resultado#707, diferencia#720, fecha_part#734], CachedRDDBuilder(org.apache.spark.sql.execution.columnar.DefaultCachedBatchSerializer@4c98b0f6,StorageLevel(disk, memory, 1 replicas),AdaptiveSparkPlan isFinalPlan=true
++- == Final Plan ==
+   *(4) Project [coalesce(id_tx#0, id_tx#18) AS id_tx#695, fecha#42, cuenta#2, canal#4, tipo#3, monto#7, monto_pen#30, veces#636L, monto_liquidado#638, comision#640, fecha_liquidacion#642, CASE WHEN isnull(monto#7) THEN NO_REGISTRADO_EN_CORE WHEN isnull(monto_liquidado#638) THEN FALTANTE_EN_PASARELA WHEN (veces#636L > 1) THEN DUPLICADO_PASARELA WHEN NOT (monto#7 = monto_liquidado#638) THEN DIFERENCIA_MONTO ELSE CONCILIADO END AS resultado#707, (coalesce(monto_liquidado#638, 0.00) - coalesce(monto#7, 0.00)) AS diferencia#720, coalesce(fecha#42, fecha_liquidacion#642) AS fecha_part#734]
+   +- *(4) SortMergeJoin [id_tx#0], [id_tx#18], FullOuter
+      :- *(2) Sort [id_tx#0 ASC NULLS FIRST], false, 0
+      :  +- ShuffleQueryStage 2
+      :     +- Exchange hashpartitioning(id_tx#0, 8), ENSURE_REQUIREMENTS, [plan_id=201]
+      :        +- *(1) Project [id_tx#0, fecha#42, cuenta#2, canal#4, tipo#3, monto#7, monto_pen#30]
+      :           +- *(1) Filter (isnotnull(estado#8) AND (estado#8 = APROBADA))
+      :              +- TableCacheQueryStage 0
+      :                 +- InMemoryTableScan [canal#4, cuenta#2, estado#8, fecha#42, id_tx#0, monto#7, monto_pen#30, tipo#3], [isnotnull(estado#8), (estado#8 = APROBADA)]
+      :                       +- InMemoryRelation [id_tx#0, fecha_hora#1, cuenta#2, tipo#3, canal#4, region#5, moneda#6, monto#7, estado#8, monto_pen#30, fecha#42], StorageLevel(disk, memory, 1 replicas)
+      :                             +- *(1) Project [id_tx#0, fecha_hora#1, cuenta#2, tipo#3, canal#4, region#5, moneda#6, monto#7, estado#8, cast(CASE WHEN (moneda#6 = USD) THEN (monto#7 * 3.7500) ELSE cast(monto#7 as decimal(25,6)) END as decimal(16,2)) AS monto_pen#30, cast(fecha_hora#1 as date) AS fecha#42]
+      :                                +- FileScan csv [id_tx#0,fecha_hora#1,cuenta#2,tipo#3,canal#4,region#5,moneda#6,monto#7,estado#8] Batched: false, DataFilters: [], Format: CSV, Location: InMemoryFileIndex(1 paths)[s3a://datalake/entrada/core_transacciones.csv], PartitionFilters: [], PushedFilters: [], ReadSchema: struct<id_tx:string,fecha_hora:timestamp,cuenta:string,tipo:string,canal:string,region:string,mon...
+      +- *(3) Sort [id_tx#18 ASC NULLS FIRST], false, 0
+         +- TableCacheQueryStage 1
+            +- InMemoryTableScan [id_tx#18, veces#636L, monto_liquidado#638, comision#640, fecha_liquidacion#642]
+                  +- InMemoryRelation [id_tx#18, veces#636L, monto_liquidado#638, comision#640, fecha_liquidacion#642], StorageLevel(disk, memory, 1 replicas)
+                        +- AdaptiveSparkPlan isFinalPlan=true
+                        +- == Final Plan ==
+                           *(2) HashAggregate(keys=[id_tx#18], functions=[count(1), first(monto_liquidado#20, false), first(comision#22, false), first(fecha_liquidacion#19, false)], output=[id_tx#18, veces#636L, monto_liquidado#638, comision#640, fecha_liquidacion#642])
+                           +- ShuffleQueryStage 0
+                              +- Exchange hashpartitioning(id_tx#18, 8), ENSURE_REQUIREMENTS, [plan_id=163]
+                                 +- *(1) HashAggregate(keys=[id_tx#18], functions=[partial_count(1), partial_first(monto_liquidado#20, false), partial_first(comision#22, false), partial_first(fecha_liquidacion#19, false)], output=[id_tx#18, count#656L, first#657, valueSet#658, first#659, valueSet#660, first#661, valueSet#662])
+                                    +- FileScan csv [id_tx#18,fecha_liquidacion#19,monto_liquidado#20,comision#22] Batched: false, DataFilters: [], Format: CSV, Location: InMemoryFileIndex(1 paths)[s3a://datalake/entrada/pasarela_liquidaciones.csv], PartitionFilters: [], PushedFilters: [], ReadSchema: struct<id_tx:string,fecha_liquidacion:date,monto_liquidado:decimal(14,2),comision:decimal(14,2)>
+                        +- == Initial Plan ==
+                           HashAggregate(keys=[id_tx#18], functions=[count(1), first(monto_liquidado#20, false), first(comision#22, false), first(fecha_liquidacion#19, false)], output=[id_tx#18, veces#636L, monto_liquidado#638, comision#640, fecha_liquidacion#642])
+                           +- Exchange hashpartitioning(id_tx#18, 8), ENSURE_REQUIREMENTS, [plan_id=71]
+                              +- HashAggregate(keys=[id_tx#18], functions=[partial_count(1), partial_first(monto_liquidado#20, false), partial_first(comision#22, false), partial_first(fecha_liquidacion#19, false)], output=[id_tx#18, count#656L, first#657, valueSet#658, first#659, valueSet#660, first#661, valueSet#662])
+                                 +- FileScan csv [id_tx#18,fecha_liquidacion#19,monto_liquidado#20,comision#22] Batched: false, DataFilters: [], Format: CSV, Location: InMemoryFileIndex(1 paths)[s3a://datalake/entrada/pasarela_liquidaciones.csv], PartitionFilters: [], PushedFilters: [], ReadSchema: struct<id_tx:string,fecha_liquidacion:date,monto_liquidado:decimal(14,2),comision:decimal(14,2)>
++- == Initial Plan ==
+   Project [coalesce(id_tx#0, id_tx#18) AS id_tx#695, fecha#42, cuenta#2, canal#4, tipo#3, monto#7, monto_pen#30, veces#636L, monto_liquidado#638, comision#640, fecha_liquidacion#642, CASE WHEN isnull(monto#7) THEN NO_REGISTRADO_EN_CORE WHEN isnull(monto_liquidado#638) THEN FALTANTE_EN_PASARELA WHEN (veces#636L > 1) THEN DUPLICADO_PASARELA WHEN NOT (monto#7 = monto_liquidado#638) THEN DIFERENCIA_MONTO ELSE CONCILIADO END AS resultado#707, (coalesce(monto_liquidado#638, 0.00) - coalesce(monto#7, 0.00)) AS diferencia#720, coalesce(fecha#42, fecha_liquidacion#642) AS fecha_part#734]
+   +- SortMergeJoin [id_tx#0], [id_tx#18], FullOuter
+      :- Sort [id_tx#0 ASC NULLS FIRST], false, 0
+      :  +- Exchange hashpartitioning(id_tx#0, 8), ENSURE_REQUIREMENTS, [plan_id=94]
+      :     +- Project [id_tx#0, fecha#42, cuenta#2, canal#4, tipo#3, monto#7, monto_pen#30]
+      :        +- Filter (isnotnull(estado#8) AND (estado#8 = APROBADA))
+      :           +- InMemoryTableScan [canal#4, cuenta#2, estado#8, fecha#42, id_tx#0, monto#7, monto_pen#30, tipo#3], [isnotnull(estado#8), (estado#8 = APROBADA)]
+      :                 +- InMemoryRelation [id_tx#0, fecha_hora#1, cuenta#2, tipo#3, canal#4, region#5, moneda#6, monto#7, estado#8, monto_pen#30, fecha#42], StorageLevel(disk, memory, 1 replicas)
+      :                       +- *(1) Project [id_tx#0, fecha_hora#1, cuenta#2, tipo#3, canal#4, region#5, moneda#6, monto#7, estado#8, cast(CASE WHEN (moneda#6 = USD) THEN (monto#7 * 3.7500) ELSE cast(monto#7 as decimal(25,6)) END as decimal(16,2)) AS monto_pen#30, cast(fecha_hora#1 as date) AS fecha#42]
+      :                          +- FileScan csv [id_tx#0,fecha_hora#1,cuenta#2,tipo#3,canal#4,region#5,moneda#6,monto#7,estado#8] Batched: false, DataFilters: [], Format: CSV, Location: InMemoryFileIndex(1 paths)[s3a://datalake/entrada/core_transacciones.csv], PartitionFilters: [], PushedFilters: [], ReadSchema: struct<id_tx:string,fecha_hora:timestamp,cuenta:string,tipo:string,canal:string,region:string,mon...
+      +- Sort [id_tx#18 ASC NULLS FIRST], false, 0
+         +- Exchange hashpartitioning(id_tx#18, 8), ENSURE_REQUIREMENTS, [plan_id=95]
+            +- InMemoryTableScan [id_tx#18, veces#636L, monto_liquidado#638, comision#640, fecha_liquidacion#642]
+                  +- InMemoryRelation [id_tx#18, veces#636L, monto_liquidado#638, comision#640, fecha_liquidacion#642], StorageLevel(disk, memory, 1 replicas)
+                        +- AdaptiveSparkPlan isFinalPlan=true
+                        +- == Final Plan ==
+                           *(2) HashAggregate(keys=[id_tx#18], functions=[count(1), first(monto_liquidado#20, false), first(comision#22, false), first(fecha_liquidacion#19, false)], output=[id_tx#18, veces#636L, monto_liquidado#638, comision#640, fecha_liquidacion#642])
+                           +- ShuffleQueryStage 0
+                              +- Exchange hashpartitioning(id_tx#18, 8), ENSURE_REQUIREMENTS, [plan_id=163]
+                                 +- *(1) HashAggregate(keys=[id_tx#18], functions=[partial_count(1), partial_first(monto_liquidado#20, false), partial_first(comision#22, false), partial_first(fecha_liquidacion#19, false)], output=[id_tx#18, count#656L, first#657, valueSet#658, first#659, valueSet#660, first#661, valueSet#662])
+                                    +- FileScan csv [id_tx#18,fecha_liquidacion#19,monto_liquidado#20,comision#22] Batched: false, DataFilters: [], Format: CSV, Location: InMemoryFileIndex(1 paths)[s3a://datalake/entrada/pasarela_liquidaciones.csv], PartitionFilters: [], PushedFilters: [], ReadSchema: struct<id_tx:string,fecha_liquidacion:date,monto_liquidado:decimal(14,2),comision:decimal(14,2)>
+                        +- == Initial Plan ==
+                           HashAggregate(keys=[id_tx#18], functions=[count(1), first(monto_liquidado#20, false), first(comision#22, false), first(fecha_liquidacion#19, false)], output=[id_tx#18, veces#636L, monto_liquidado#638, comision#640, fecha_liquidacion#642])
+                           +- Exchange hashpartitioning(id_tx#18, 8), ENSURE_REQUIREMENTS, [plan_id=71]
+                              +- HashAggregate(keys=[id_tx#18], functions=[partial_count(1), partial_first(monto_liquidado#20, false), partial_first(comision#22, false), partial_first(fecha_liquidacion#19, false)], output=[id_tx#18, count#656L, first#657, valueSet#658, first#659, valueSet#660, first#661, valueSet#662])
+                                 +- FileScan csv [id_tx#18,fecha_liquidacion#19,monto_liquidado#20,comision#22] Batched: false, DataFilters: [], Format: CSV, Location: InMemoryFileIndex(1 paths)[s3a://datalake/entrada/pasarela_liquidaciones.csv], PartitionFilters: [], PushedFilters: [], ReadSchema: struct<id_tx:string,fecha_liquidacion:date,monto_liquidado:decimal(14,2),comision:decimal(14,2)>
+,None)
+
+(3) InMemoryTableScan
+Output [8]: [canal#4, cuenta#2, estado#8, fecha#42, id_tx#0, monto#7, monto_pen#30, tipo#3]
+Arguments: [canal#4, cuenta#2, estado#8, fecha#42, id_tx#0, monto#7, monto_pen#30, tipo#3], [isnotnull(estado#8), (estado#8 = APROBADA)]
+
+(4) InMemoryRelation
+Arguments: [id_tx#0, fecha_hora#1, cuenta#2, tipo#3, canal#4, region#5, moneda#6, monto#7, estado#8, monto_pen#30, fecha#42], CachedRDDBuilder(org.apache.spark.sql.execution.columnar.DefaultCachedBatchSerializer@4c98b0f6,StorageLevel(disk, memory, 1 replicas),*(1) Project [id_tx#0, fecha_hora#1, cuenta#2, tipo#3, canal#4, region#5, moneda#6, monto#7, estado#8, cast(CASE WHEN (moneda#6 = USD) THEN (monto#7 * 3.7500) ELSE cast(monto#7 as decimal(25,6)) END as decimal(16,2)) AS monto_pen#30, cast(fecha_hora#1 as date) AS fecha#42]
++- FileScan csv [id_tx#0,fecha_hora#1,cuenta#2,tipo#3,canal#4,region#5,moneda#6,monto#7,estado#8] Batched: false, DataFilters: [], Format: CSV, Location: InMemoryFileIndex(1 paths)[s3a://datalake/entrada/core_transacciones.csv], PartitionFilters: [], PushedFilters: [], ReadSchema: struct<id_tx:string,fecha_hora:timestamp,cuenta:string,tipo:string,canal:string,region:string,mon...
+,None)
+
+(5) Scan csv 
+Output [9]: [id_tx#0, fecha_hora#1, cuenta#2, tipo#3, canal#4, region#5, moneda#6, monto#7, estado#8]
+Batched: false
+Location: InMemoryFileIndex [s3a://datalake/entrada/core_transacciones.csv]
+ReadSchema: struct<id_tx:string,fecha_hora:timestamp,cuenta:string,tipo:string,canal:string,region:string,moneda:string,monto:decimal(14,2),estado:string>
+
+(6) Project [codegen id : 1]
+Output [11]: [id_tx#0, fecha_hora#1, cuenta#2, tipo#3, canal#4, region#5, moneda#6, monto#7, estado#8, cast(CASE WHEN (moneda#6 = USD) THEN (monto#7 * 3.7500) ELSE cast(monto#7 as decimal(25,6)) END as decimal(16,2)) AS monto_pen#30, cast(fecha_hora#1 as date) AS fecha#42]
+Input [9]: [id_tx#0, fecha_hora#1, cuenta#2, tipo#3, canal#4, region#5, moneda#6, monto#7, estado#8]
+
+(7) TableCacheQueryStage
+Output [8]: [canal#4, cuenta#2, estado#8, fecha#42, id_tx#0, monto#7, monto_pen#30, tipo#3]
+Arguments: 0
+
+(8) Filter [codegen id : 1]
+Input [8]: [canal#4, cuenta#2, estado#8, fecha#42, id_tx#0, monto#7, monto_pen#30, tipo#3]
+Condition : (isnotnull(estado#8) AND (estado#8 = APROBADA))
+
+(9) Project [codegen id : 1]
+Output [7]: [id_tx#0, fecha#42, cuenta#2, canal#4, tipo#3, monto#7, monto_pen#30]
+Input [8]: [canal#4, cuenta#2, estado#8, fecha#42, id_tx#0, monto#7, monto_pen#30, tipo#3]
+
+(10) Exchange
+Input [7]: [id_tx#0, fecha#42, cuenta#2, canal#4, tipo#3, monto#7, monto_pen#30]
+Arguments: hashpartitioning(id_tx#0, 8), ENSURE_REQUIREMENTS, [plan_id=201]
+
+(11) ShuffleQueryStage
+Output [7]: [id_tx#0, fecha#42, cuenta#2, canal#4, tipo#3, monto#7, monto_pen#30]
+Arguments: 2
+
+(12) Sort [codegen id : 2]
+Input [7]: [id_tx#0, fecha#42, cuenta#2, canal#4, tipo#3, monto#7, monto_pen#30]
+Arguments: [id_tx#0 ASC NULLS FIRST], false, 0
+
+(13) InMemoryTableScan
+Output [5]: [id_tx#18, veces#636L, monto_liquidado#638, comision#640, fecha_liquidacion#642]
+Arguments: [id_tx#18, veces#636L, monto_liquidado#638, comision#640, fecha_liquidacion#642]
+
+(14) InMemoryRelation
+Arguments: [id_tx#18, veces#636L, monto_liquidado#638, comision#640, fecha_liquidacion#642], CachedRDDBuilder(org.apache.spark.sql.execution.columnar.DefaultCachedBatchSerializer@4c98b0f6,StorageLevel(disk, memory, 1 replicas),AdaptiveSparkPlan isFinalPlan=true
++- == Final Plan ==
+   *(2) HashAggregate(keys=[id_tx#18], functions=[count(1), first(monto_liquidado#20, false), first(comision#22, false), first(fecha_liquidacion#19, false)], output=[id_tx#18, veces#636L, monto_liquidado#638, comision#640, fecha_liquidacion#642])
+   +- ShuffleQueryStage 0
+      +- Exchange hashpartitioning(id_tx#18, 8), ENSURE_REQUIREMENTS, [plan_id=163]
+         +- *(1) HashAggregate(keys=[id_tx#18], functions=[partial_count(1), partial_first(monto_liquidado#20, false), partial_first(comision#22, false), partial_first(fecha_liquidacion#19, false)], output=[id_tx#18, count#656L, first#657, valueSet#658, first#659, valueSet#660, first#661, valueSet#662])
+            +- FileScan csv [id_tx#18,fecha_liquidacion#19,monto_liquidado#20,comision#22] Batched: false, DataFilters: [], Format: CSV, Location: InMemoryFileIndex(1 paths)[s3a://datalake/entrada/pasarela_liquidaciones.csv], PartitionFilters: [], PushedFilters: [], ReadSchema: struct<id_tx:string,fecha_liquidacion:date,monto_liquidado:decimal(14,2),comision:decimal(14,2)>
++- == Initial Plan ==
+   HashAggregate(keys=[id_tx#18], functions=[count(1), first(monto_liquidado#20, false), first(comision#22, false), first(fecha_liquidacion#19, false)], output=[id_tx#18, veces#636L, monto_liquidado#638, comision#640, fecha_liquidacion#642])
+   +- Exchange hashpartitioning(id_tx#18, 8), ENSURE_REQUIREMENTS, [plan_id=71]
+      +- HashAggregate(keys=[id_tx#18], functions=[partial_count(1), partial_first(monto_liquidado#20, false), partial_first(comision#22, false), partial_first(fecha_liquidacion#19, false)], output=[id_tx#18, count#656L, first#657, valueSet#658, first#659, valueSet#660, first#661, valueSet#662])
+         +- FileScan csv [id_tx#18,fecha_liquidacion#19,monto_liquidado#20,comision#22] Batched: false, DataFilters: [], Format: CSV, Location: InMemoryFileIndex(1 paths)[s3a://datalake/entrada/pasarela_liquidaciones.csv], PartitionFilters: [], PushedFilters: [], ReadSchema: struct<id_tx:string,fecha_liquidacion:date,monto_liquidado:decimal(14,2),comision:decimal(14,2)>
+,None)
+
+(15) Scan csv 
+Output [4]: [id_tx#18, fecha_liquidacion#19, monto_liquidado#20, comision#22]
+Batched: false
+Location: InMemoryFileIndex [s3a://datalake/entrada/pasarela_liquidaciones.csv]
+ReadSchema: struct<id_tx:string,fecha_liquidacion:date,monto_liquidado:decimal(14,2),comision:decimal(14,2)>
+
+(16) HashAggregate [codegen id : 1]
+Input [4]: [id_tx#18, fecha_liquidacion#19, monto_liquidado#20, comision#22]
+Keys [1]: [id_tx#18]
+Functions [4]: [partial_count(1), partial_first(monto_liquidado#20, false), partial_first(comision#22, false), partial_first(fecha_liquidacion#19, false)]
+Aggregate Attributes [7]: [count#649L, first#650, valueSet#651, first#652, valueSet#653, first#654, valueSet#655]
+Results [8]: [id_tx#18, count#656L, first#657, valueSet#658, first#659, valueSet#660, first#661, valueSet#662]
+
+(17) Exchange
+Input [8]: [id_tx#18, count#656L, first#657, valueSet#658, first#659, valueSet#660, first#661, valueSet#662]
+Arguments: hashpartitioning(id_tx#18, 8), ENSURE_REQUIREMENTS, [plan_id=163]
+
+(18) ShuffleQueryStage
+Output [8]: [id_tx#18, count#656L, first#657, valueSet#658, first#659, valueSet#660, first#661, valueSet#662]
+Arguments: 0
+
+(19) HashAggregate [codegen id : 2]
+Input [8]: [id_tx#18, count#656L, first#657, valueSet#658, first#659, valueSet#660, first#661, valueSet#662]
+Keys [1]: [id_tx#18]
+Functions [4]: [count(1), first(monto_liquidado#20, false), first(comision#22, false), first(fecha_liquidacion#19, false)]
+Aggregate Attributes [4]: [count(1)#635L, first(monto_liquidado#20)()#637, first(comision#22)()#639, first(fecha_liquidacion#19)()#641]
+Results [5]: [id_tx#18, count(1)#635L AS veces#636L, first(monto_liquidado#20)()#637 AS monto_liquidado#638, first(comision#22)()#639 AS comision#640, first(fecha_liquidacion#19)()#641 AS fecha_liquidacion#642]
+
+(20) HashAggregate
+Input [4]: [id_tx#18, fecha_liquidacion#19, monto_liquidado#20, comision#22]
+Keys [1]: [id_tx#18]
+Functions [4]: [partial_count(1), partial_first(monto_liquidado#20, false), partial_first(comision#22, false), partial_first(fecha_liquidacion#19, false)]
+Aggregate Attributes [7]: [count#649L, first#650, valueSet#651, first#652, valueSet#653, first#654, valueSet#655]
+Results [8]: [id_tx#18, count#656L, first#657, valueSet#658, first#659, valueSet#660, first#661, valueSet#662]
+
+(21) Exchange
+Input [8]: [id_tx#18, count#656L, first#657, valueSet#658, first#659, valueSet#660, first#661, valueSet#662]
+Arguments: hashpartitioning(id_tx#18, 8), ENSURE_REQUIREMENTS, [plan_id=71]
+
+(22) HashAggregate
+Input [8]: [id_tx#18, count#656L, first#657, valueSet#658, first#659, valueSet#660, first#661, valueSet#662]
+Keys [1]: [id_tx#18]
+Functions [4]: [count(1), first(monto_liquidado#20, false), first(comision#22, false), first(fecha_liquidacion#19, false)]
+Aggregate Attributes [4]: [count(1)#635L, first(monto_liquidado#20)()#637, first(comision#22)()#639, first(fecha_liquidacion#19)()#641]
+Results [5]: [id_tx#18, count(1)#635L AS veces#636L, first(monto_liquidado#20)()#637 AS monto_liquidado#638, first(comision#22)()#639 AS comision#640, first(fecha_liquidacion#19)()#641 AS fecha_liquidacion#642]
+
+(23) AdaptiveSparkPlan
+Output [5]: [id_tx#18, veces#636L, monto_liquidado#638, comision#640, fecha_liquidacion#642]
+Arguments: isFinalPlan=true
+
+(24) TableCacheQueryStage
+Output [5]: [id_tx#18, veces#636L, monto_liquidado#638, comision#640, fecha_liquidacion#642]
+Arguments: 1
+
+(25) Sort [codegen id : 3]
+Input [5]: [id_tx#18, veces#636L, monto_liquidado#638, comision#640, fecha_liquidacion#642]
+Arguments: [id_tx#18 ASC NULLS FIRST], false, 0
+
+(26) SortMergeJoin [codegen id : 4]
+Left keys [1]: [id_tx#0]
+Right keys [1]: [id_tx#18]
+Join type: FullOuter
+Join condition: None
+
+(27) Project [codegen id : 4]
+Output [14]: [coalesce(id_tx#0, id_tx#18) AS id_tx#695, fecha#42, cuenta#2, canal#4, tipo#3, monto#7, monto_pen#30, veces#636L, monto_liquidado#638, comision#640, fecha_liquidacion#642, CASE WHEN isnull(monto#7) THEN NO_REGISTRADO_EN_CORE WHEN isnull(monto_liquidado#638) THEN FALTANTE_EN_PASARELA WHEN (veces#636L > 1) THEN DUPLICADO_PASARELA WHEN NOT (monto#7 = monto_liquidado#638) THEN DIFERENCIA_MONTO ELSE CONCILIADO END AS resultado#707, (coalesce(monto_liquidado#638, 0.00) - coalesce(monto#7, 0.00)) AS diferencia#720, coalesce(fecha#42, fecha_liquidacion#642) AS fecha_part#734]
+Input [12]: [id_tx#0, fecha#42, cuenta#2, canal#4, tipo#3, monto#7, monto_pen#30, id_tx#18, veces#636L, monto_liquidado#638, comision#640, fecha_liquidacion#642]
+
+(28) Filter
+Input [8]: [canal#4, cuenta#2, estado#8, fecha#42, id_tx#0, monto#7, monto_pen#30, tipo#3]
+Condition : (isnotnull(estado#8) AND (estado#8 = APROBADA))
+
+(29) Project
+Output [7]: [id_tx#0, fecha#42, cuenta#2, canal#4, tipo#3, monto#7, monto_pen#30]
+Input [8]: [canal#4, cuenta#2, estado#8, fecha#42, id_tx#0, monto#7, monto_pen#30, tipo#3]
+
+(30) Exchange
+Input [7]: [id_tx#0, fecha#42, cuenta#2, canal#4, tipo#3, monto#7, monto_pen#30]
+Arguments: hashpartitioning(id_tx#0, 8), ENSURE_REQUIREMENTS, [plan_id=94]
+
+(31) Sort
+Input [7]: [id_tx#0, fecha#42, cuenta#2, canal#4, tipo#3, monto#7, monto_pen#30]
+Arguments: [id_tx#0 ASC NULLS FIRST], false, 0
+
+(32) Exchange
+Input [5]: [id_tx#18, veces#636L, monto_liquidado#638, comision#640, fecha_liquidacion#642]
+Arguments: hashpartitioning(id_tx#18, 8), ENSURE_REQUIREMENTS, [plan_id=95]
+
+(33) Sort
+Input [5]: [id_tx#18, veces#636L, monto_liquidado#638, comision#640, fecha_liquidacion#642]
+Arguments: [id_tx#18 ASC NULLS FIRST], false, 0
+
+(34) SortMergeJoin
+Left keys [1]: [id_tx#0]
+Right keys [1]: [id_tx#18]
+Join type: FullOuter
+Join condition: None
+
+(35) Project
+Output [14]: [coalesce(id_tx#0, id_tx#18) AS id_tx#695, fecha#42, cuenta#2, canal#4, tipo#3, monto#7, monto_pen#30, veces#636L, monto_liquidado#638, comision#640, fecha_liquidacion#642, CASE WHEN isnull(monto#7) THEN NO_REGISTRADO_EN_CORE WHEN isnull(monto_liquidado#638) THEN FALTANTE_EN_PASARELA WHEN (veces#636L > 1) THEN DUPLICADO_PASARELA WHEN NOT (monto#7 = monto_liquidado#638) THEN DIFERENCIA_MONTO ELSE CONCILIADO END AS resultado#707, (coalesce(monto_liquidado#638, 0.00) - coalesce(monto#7, 0.00)) AS diferencia#720, coalesce(fecha#42, fecha_liquidacion#642) AS fecha_part#734]
+Input [12]: [id_tx#0, fecha#42, cuenta#2, canal#4, tipo#3, monto#7, monto_pen#30, id_tx#18, veces#636L, monto_liquidado#638, comision#640, fecha_liquidacion#642]
+
+(36) AdaptiveSparkPlan
+Output [14]: [id_tx#695, fecha#42, cuenta#2, canal#4, tipo#3, monto#7, monto_pen#30, veces#636L, monto_liquidado#638, comision#640, fecha_liquidacion#642, resultado#707, diferencia#720, fecha_part#734]
+Arguments: isFinalPlan=true
+
+(37) AdaptiveSparkPlan
+Output [14]: [id_tx#695, fecha#42, cuenta#2, canal#4, tipo#3, monto#7, monto_pen#30, veces#636L, monto_liquidado#638, comision#640, fecha_liquidacion#642, resultado#707, diferencia#720, fecha_part#734]
+Arguments: isFinalPlan=false
+

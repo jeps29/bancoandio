@@ -1,0 +1,88 @@
+# Prueba rápida con Docker Compose (sin Kubernetes): la misma banca y los mismos 4 microservicios.
+# Muestra cuotas explícitas por contenedor (CPU, RAM, PIDs, almacenamiento) y segmentación de red:
+#   red "publica" -> solo el front web publica un puerto al host
+#   red "privada" -> internal: true, SIN salida a Internet ni puertos publicados (equivale a subred privada)
+# Uso:  docker compose up --build      y abrir http://localhost:8081
+name: banco-andino
+
+x-servicio: &servicio
+  build: { context: ./app/servicios }
+  networks: [privada]
+  read_only: true
+  tmpfs: ["/tmp:size=32m"]
+  restart: unless-stopped
+  deploy:
+    resources:
+      limits:       { cpus: "0.50", memory: 256M, pids: 200 }
+      reservations: { cpus: "0.10", memory: 96M }
+
+services:
+  web:
+    build: ./app/web
+    environment:
+      RESOLVER: 127.0.0.11                  # DNS interno de Docker
+      CUENTAS_HOST: cuentas
+      TRANSFERENCIAS_HOST: transferencias
+    ports: ["8081:8080"]
+    networks: [publica, privada]
+    depends_on: [cuentas, transferencias]
+    tmpfs: ["/tmp:size=16m"]
+    deploy:
+      resources:
+        limits: { cpus: "0.25", memory: 64M, pids: 100 }
+    restart: unless-stopped
+
+  cuentas:
+    <<: *servicio
+    build: { context: ./app/servicios, args: { SERVICIO: cuentas } }
+    environment: { SERVICIO: cuentas, PG_HOST: postgres, PG_PASSWORD: cambiar-esta-clave, REDIS_HOST: redis }
+    depends_on: { postgres: { condition: service_healthy }, redis: { condition: service_started } }
+
+  transferencias:
+    <<: *servicio
+    build: { context: ./app/servicios, args: { SERVICIO: transferencias } }
+    environment:
+      SERVICIO: transferencias
+      PG_HOST: postgres
+      PG_PASSWORD: cambiar-esta-clave
+      URL_CUENTAS: http://cuentas:8000
+      URL_ANTIFRAUDE: http://antifraude:8000
+    depends_on: { postgres: { condition: service_healthy } }
+
+  antifraude:
+    <<: *servicio
+    build: { context: ./app/servicios, args: { SERVICIO: antifraude } }
+    environment: { SERVICIO: antifraude, REDIS_HOST: redis }
+
+  postgres:
+    image: postgres:16-alpine
+    command: ["postgres", "-c", "max_connections=200"]
+    environment: { POSTGRES_DB: banco, POSTGRES_USER: banco, POSTGRES_PASSWORD: cambiar-esta-clave }
+    networks: [privada]
+    volumes: [pgdata:/var/lib/postgresql/data]      # almacenamiento de BLOQUES persistente
+    shm_size: 128m
+    deploy: { resources: { limits: { cpus: "0.50", memory: 512M } } }
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U banco -d banco"]
+      interval: 5s
+      retries: 10
+    restart: unless-stopped
+
+  redis:
+    image: redis:7.4-alpine
+    command: ["redis-server", "--maxmemory", "96mb", "--maxmemory-policy", "allkeys-lru"]
+    networks: [privada]
+    deploy: { resources: { limits: { cpus: "0.25", memory: 128M } } }
+    restart: unless-stopped
+
+networks:
+  publica:
+    driver: bridge
+    ipam: { config: [{ subnet: 10.10.1.0/24 }] }
+  privada:
+    driver: bridge
+    internal: true
+    ipam: { config: [{ subnet: 10.10.10.0/24 }] }
+
+volumes:
+  pgdata:

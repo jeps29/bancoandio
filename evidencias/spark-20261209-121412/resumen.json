@@ -1,0 +1,45 @@
+{
+  "aplicacion": "app-20261209171416-0000",
+  "master": "spark://spark-master-0.spark-master.analitica.svc.cluster.local:7077",
+  "executors": 2,
+  "filas_core": 1000161,
+  "conciliacion": [
+    {
+      "resultado": "CONCILIADO",
+      "operaciones": 976280,
+      "monto_en_disputa": 0.0
+    },
+    {
+      "resultado": "FALTANTE_EN_PASARELA",
+      "operaciones": 4860,
+      "monto_en_disputa": 601571.49
+    },
+    {
+      "resultado": "DIFERENCIA_MONTO",
+      "operaciones": 3023,
+      "monto_en_disputa": 9426.48
+    },
+    {
+      "resultado": "NO_REGISTRADO_EN_CORE",
+      "operaciones": 2000,
+      "monto_en_disputa": 258918.68
+    },
+    {
+      "resultado": "DUPLICADO_PASARELA",
+      "operaciones": 982,
+      "monto_en_disputa": 3.33
+    }
+  ],
+  "tps_pico": 20,
+  "segundo_pico": "2026-11-15 00:36:28",
+  "tps_promedio": 2.33,
+  "percentil_99_monto_pen": 950.59,
+  "cuentas_alerta_retiros": 25,
+  "tiempos": {
+    "ingesta_y_cache_s": 10.39,
+    "conciliacion_s": 8.89,
+    "indicadores_s": 4.49,
+    "escritura_s": 7.48,
+    "total_s": 31.41
+  }
+}

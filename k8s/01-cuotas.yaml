@@ -1,0 +1,67 @@
+# Cuotas explícitas por segmento (CPU, RAM, almacenamiento efímero y persistente, objetos).
+# LimitRange da valores por defecto a contenedores que no declaren recursos.
+apiVersion: v1
+kind: ResourceQuota
+metadata: { name: cuota, namespace: dmz }
+spec:
+  hard: { requests.cpu: "1", requests.memory: 512Mi, limits.cpu: "2", limits.memory: 1Gi,
+          requests.ephemeral-storage: 1Gi, limits.ephemeral-storage: 2Gi, pods: "10", services.nodeports: "0" }
+---
+apiVersion: v1
+kind: ResourceQuota
+metadata: { name: cuota, namespace: app }
+spec:
+  # Holgura para el HPA: hasta 6 réplicas por servicio x 3 servicios
+  hard: { requests.cpu: "4", requests.memory: 4Gi, limits.cpu: "10", limits.memory: 6Gi,
+          requests.ephemeral-storage: 4Gi, limits.ephemeral-storage: 8Gi, pods: "30", services.nodeports: "0" }
+---
+apiVersion: v1
+kind: ResourceQuota
+metadata: { name: cuota, namespace: datos }
+spec:
+  hard: { requests.cpu: "1500m", requests.memory: 2Gi, limits.cpu: "3", limits.memory: 3Gi,
+          requests.storage: 20Gi, persistentvolumeclaims: "4", services.nodeports: "0" }
+---
+apiVersion: v1
+kind: ResourceQuota
+metadata: { name: cuota, namespace: analitica }
+spec:
+  hard: { requests.cpu: "4", requests.memory: 6Gi, limits.cpu: "8", limits.memory: 8Gi,
+          requests.ephemeral-storage: 6Gi, limits.ephemeral-storage: 12Gi, services.nodeports: "3" }
+---
+apiVersion: v1
+kind: LimitRange
+metadata: { name: por-defecto, namespace: app }
+spec:
+  limits:
+    - type: Container
+      default:        { cpu: 300m, memory: 192Mi, ephemeral-storage: 256Mi }
+      defaultRequest: { cpu: 100m, memory: 128Mi, ephemeral-storage: 64Mi }
+      max:            { cpu: "1",  memory: 512Mi }
+---
+apiVersion: v1
+kind: LimitRange
+metadata: { name: por-defecto, namespace: dmz }
+spec:
+  limits:
+    - type: Container
+      default:        { cpu: 200m, memory: 64Mi, ephemeral-storage: 128Mi }
+      defaultRequest: { cpu: 50m,  memory: 32Mi, ephemeral-storage: 32Mi }
+---
+apiVersion: v1
+kind: LimitRange
+metadata: { name: por-defecto, namespace: datos }
+spec:
+  limits:
+    - type: Container
+      default:        { cpu: 500m, memory: 512Mi }
+      defaultRequest: { cpu: 100m, memory: 128Mi }
+---
+apiVersion: v1
+kind: LimitRange
+metadata: { name: por-defecto, namespace: analitica }
+spec:
+  limits:
+    - type: Container
+      default:        { cpu: "1",  memory: 1Gi, ephemeral-storage: 2Gi }
+      defaultRequest: { cpu: 250m, memory: 512Mi, ephemeral-storage: 256Mi }
